@@ -1,0 +1,5 @@
+model,MAPE_%,n_forecasts
+Drift,3.17,30
+Holt,3.92,30
+Linear,4.08,30
+Naive,9.66,30

@@ -21,7 +21,8 @@ LAND_TYPES = ["residential", "commercial", "agricultural", "other"]
 LAND_FEATURES = ["Land_size(Perches)", "type_residential", "type_commercial",
                  "type_agricultural", "type_other"]
 FORECAST_PERIODS = ["2025-H1", "2025-H2", "2026-H1", "2026-H2",
-                    "2027-H1", "2027-H2", "2028-H1", "2028-H2"]
+                    "2027-H1", "2027-H2", "2028-H1", "2028-H2",
+                    "2029-H1", "2029-H2", "2030-H1", "2030-H2"]
 DEFAULT_MODEL = "Random Forest"
 
 
@@ -45,11 +46,13 @@ class Predictor:
         table.index = table.index.str.lower()
         self.area_table = table
 
-        # Part B: LVI forecast
-        self.lvi_forecast = pd.read_csv(REPORT_DIR / "model_b" / "model_b_lvi_forecast.csv")
-        with open(REPORT_DIR / "model_b" / "model_b_info.json") as f:
+        # Part B: LVI values (actual up to 2026-H1, forecast after that)
+        self.lvi_forecast = pd.read_csv(REPORT_DIR / "model_b" / "model_b_lvi_forecast_v2.csv")
+        with open(REPORT_DIR / "model_b" / "model_b_info_v2.json") as f:
             self.b_info = json.load(f)
-        self.lvi_base = self.b_info["last_lvi"]
+        # Part A prices are at the 2025-H1 level, so growth is measured from that LVI,
+        # NOT from the latest LVI value.
+        self.lvi_base = self.b_info["base_lvi"]
 
     @property
     def areas(self):
@@ -80,13 +83,15 @@ class Predictor:
         period = f"{year}-H{half}"
         if period == "2025-H1":
             low = mid = high = self.lvi_base
+            kind = "actual"
         else:
             row = self.lvi_forecast[self.lvi_forecast["period"] == period]
             if row.empty:
-                raise ValueError(f"No forecast for {period}. Use 2025-H1 to 2028-H2.")
-            low, mid, high = row[["low", "mid", "high"]].iloc[0]
+                raise ValueError(f"No forecast for {period}. Use 2025-H1 to 2030-H2.")
+            low, mid, high, kind = row[["low", "mid", "high", "type"]].iloc[0]
         return {
             "period": period,
+            "type": kind,  # actual / forecast / indicative
             "lvi_low": float(low), "lvi_mid": float(mid), "lvi_high": float(high),
             "growth_low": float(low) / self.lvi_base,
             "growth_mid": float(mid) / self.lvi_base,
@@ -100,7 +105,7 @@ class Predictor:
         low, mid, high = (base * g["growth_low"], base * g["growth_mid"], base * g["growth_high"])
         return {
             "area": area, "perches": perches, "land_type": land_type,
-            "period": g["period"], "model": model_name,
+            "period": g["period"], "type": g["type"], "model": model_name,
             "base_price_2025H1": round(base),
             "growth_mid": g["growth_mid"],
             "price_per_perch_low": round(low),

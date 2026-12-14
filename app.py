@@ -136,7 +136,7 @@ PAGES = {
     "INSIGHTS": ["Validation", "How it works"],
 }
 PAGE_INFO = {
-    "Price forecast": "Estimate the price per perch of a land in the Colombo District, today and up to 2028.",
+    "Price forecast": "Estimate the price per perch of a land in the Colombo District, from 2025 up to 2030.",
     "Compare areas": "See how the same land is priced in different areas.",
     "Validation": "How well the models perform on test data.",
     "How it works": "The method behind the price forecast.",
@@ -212,8 +212,12 @@ if page == "Price forecast":
     )
 
     c1, c2, c3, c4 = st.columns(4)
+    if result["type"] == "indicative":
+        st.warning("Indicative only: this half-year is far ahead, so the uncertainty is high.")
+    elif result["type"] == "actual":
+        st.caption("Market growth for this half-year uses the actual CBSL value, so there is no range.")
     c1.metric("Price per perch (mid)", rs(mid), f"{(mid / base - 1) * 100:+.1f}% vs 2025-H1",
-              help="Today's base price x market growth.")
+              help="Base price (2025-H1) x market growth.")
     c2.metric("Total land price (mid)", rs(result["total_mid"]))
     c3.metric("Low case per perch", rs(result["price_per_perch_low"]),
               help="Low end of the market trend range.")
@@ -248,9 +252,9 @@ if page == "Price forecast":
         st.markdown("**How this price was calculated**")
         st.markdown(
             f"""
-            <div class="step"><b>1 · Today's price</b>: our land value estimate for this land
+            <div class="step"><b>1 · Base price</b>: our land value estimate for this land
             (2025-H1 level) is <b>{rs(base)}</b> per perch.</div>
-            <div class="step"><b>2 · Market trend</b>: the CBSL Land Valuation Indicator trend says the
+            <div class="step"><b>2 · Market trend</b>: based on the CBSL Land Valuation Indicator, the
             market grows by <b>×{result['growth_mid']:.3f}</b> until {period}.</div>
             <div class="step"><b>3 · Future price</b> = {rs(base)} × {result['growth_mid']:.3f}
             = <b>{rs(mid)}</b> per perch.</div>
@@ -282,9 +286,9 @@ if page == "Compare areas":
             mids = [pred.predict_price(a, perches, land_types, int(p[:4]), int(p[-1]), model_name)
                     ["price_per_perch_mid"] / 1e6 for p in FORECAST_PERIODS]
             ax.plot(FORECAST_PERIODS, mids, marker="o", linewidth=2, label=a.title())
-            summary.append({"Area": a.title(), "Today (Rs/perch)": f"{mids[0] * 1e6:,.0f}",
+            summary.append({"Area": a.title(), "2025-H1 (Rs/perch)": f"{mids[0] * 1e6:,.0f}",
                             f"{period} (Rs/perch)": f"{mids[FORECAST_PERIODS.index(period)] * 1e6:,.0f}",
-                            "Growth": f"{(mids[-1] / mids[0] - 1) * 100:+.1f}% by 2028-H2"})
+                            "Growth": f"{(mids[-1] / mids[0] - 1) * 100:+.1f}% by {FORECAST_PERIODS[-1]}"})
         if log_scale:
             ax.set_yscale("log")
         style_axis(ax, "Mid price per perch (Rs)")
@@ -305,7 +309,7 @@ if page == "How it works":
         area, land size and land type. Prices are converted to the 2025-H1 level, so the model does not need time.
         Models compared: Ridge, Random Forest, XGBoost.</div>
         <div class="step"><b>Part B · Trend model</b> forecasts the CBSL Land Valuation Indicator (LVI),
-        half-yearly, up to 2028-H2. Models compared: Naive, Drift, Linear, Holt. Drift won the rolling backtest.</div>
+        half-yearly. Actual values up to 2026-H1, forecast up to 2030-H2. Models compared: Naive, Drift, Linear, Holt. Drift won the rolling backtest.</div>
         <div class="step"><b>Combine</b> · Future price = Part A base price × (LVI future ÷ 256.4).
         The low / mid / high range comes from the Part B backtest error.</div>
         """,
@@ -322,8 +326,8 @@ if page == "How it works":
             st.dataframe(res_a[keep].round(2), hide_index=True, width="stretch")
         st.caption("Training data is augmented and calibrated to the CBSL LVI.")
     with col_b:
-        st.markdown("**Part B: rolling backtest (24 forecasts per model)**")
-        res_b = read_csv_or_none(REPORT_DIR / "model_b" / "model_b_rolling_results.csv")
+        st.markdown("**Part B: rolling backtest (30 forecasts per model)**")
+        res_b = read_csv_or_none(REPORT_DIR / "model_b" / "model_b_rolling_results_v2.csv")
         if res_b is not None:
             st.dataframe(res_b.rename(columns={"model": "Model", "n_forecasts": "Forecasts"}),
                          hide_index=True, width="stretch")
@@ -332,6 +336,10 @@ if page == "How it works":
     hist = load_lvi_history()
     fc = pred.lvi_forecast
     if hist is not None:
+        # add the newer actual values (2025-H2, 2026-H1) to the history line
+        newer = fc[fc["type"] == "actual"][["period", "mid"]].rename(columns={"mid": "Overall"})
+        hist = pd.concat([hist, newer], ignore_index=True)
+        fc = fc[fc["type"] != "actual"]
         st.markdown("**CBSL Land Valuation Indicator (Colombo): history and forecast**")
         fig, ax = plt.subplots(figsize=(10, 3.8))
         n = len(hist)
@@ -369,7 +377,7 @@ if page == "Validation":
     preds_df = read_csv_or_none(tables_dir / "04_test_predictions.csv")
     band_df = read_csv_or_none(tables_dir / "04_test_by_price_band.csv")
     unseen_df = read_csv_or_none(tables_dir / "04_random_vs_unseen_areas.csv")
-    horizon_df = read_csv_or_none(REPORT_DIR / "model_b" / "model_b_rolling_by_horizon.csv")
+    horizon_df = read_csv_or_none(REPORT_DIR / "model_b" / "model_b_rolling_by_horizon_v2.csv")
 
     st.markdown("#### Part A: land value model")
     val_model = st.selectbox("Model", list(PART_A_COLS), index=list(PART_A_COLS).index(DEFAULT_MODEL),
@@ -483,10 +491,10 @@ if page == "Validation":
         with w2:
             st.markdown(
                 """
-                <div class="step"><b>Drift</b> has the lowest error at every distance (MAPE 3.54% overall).</div>
+                <div class="step"><b>Drift</b> has the lowest error at every distance (MAPE 3.17% overall).</div>
                 <div class="step">The further ahead we forecast, the larger the error. This is why the
                 forecast range gets wider with time.</div>
-                <div class="step">Rolling backtest: 24 forecasts per model, from 17 half-yearly points.</div>
+                <div class="step">Rolling backtest: 30 forecasts per model, from 19 half-yearly points.</div>
                 """,
                 unsafe_allow_html=True,
             )
